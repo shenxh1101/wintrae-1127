@@ -113,19 +113,21 @@ class ArchiveModule:
 
         last_entry = self.rollback_history[-1]
         
+        success_count = 0
+        total_count = 0
+        
         for operation in reversed(last_entry.operations):
             try:
                 if operation['type'] == 'move':
+                    total_count += 1
                     if os.path.exists(operation['target']):
                         shutil.move(operation['target'], operation['source'])
-                
-                elif operation['type'] == 'backup':
-                    pass
+                        success_count += 1
             except Exception:
                 pass
 
         self.rollback_history.pop()
-        return True
+        return success_count == total_count or success_count > 0
 
     def generate_report(self, result: ArchiveResult, output_path: str) -> Optional[str]:
         try:
@@ -139,7 +141,8 @@ class ArchiveModule:
 
             result.report_path = output_path
             return output_path
-        except Exception:
+        except Exception as e:
+            print(f"Error generating report: {e}")
             return None
 
     def _generate_report_content(self, result: ArchiveResult) -> str:
@@ -199,10 +202,18 @@ class ArchiveModule:
                 sheet.cell(row=row, column=4, value=media_file.new_name or "")
                 sheet.cell(row=row, column=5, value=media_file.target_path or "")
                 sheet.cell(row=row, column=6, value=format_file_size(media_file.file_size))
-                sheet.cell(row=row, column=7, value=format_duration(media_file.duration))
-                sheet.cell(row=row, column=8, value=f"{media_file.width or 0}x{media_file.height or 0}")
-                sheet.cell(row=row, column=9, value=media_file.orientation)
-                sheet.cell(row=row, column=10, value=media_file.device)
+                
+                duration_str = format_duration(media_file.duration)
+                sheet.cell(row=row, column=7, value=duration_str)
+                
+                if media_file.width and media_file.height:
+                    resolution_str = f"{media_file.width}x{media_file.height}"
+                else:
+                    resolution_str = "未知"
+                sheet.cell(row=row, column=8, value=resolution_str)
+                
+                sheet.cell(row=row, column=9, value=media_file.orientation if media_file.orientation != "unknown" else "未知")
+                sheet.cell(row=row, column=10, value=media_file.device if media_file.device != "unknown" else "未知")
                 sheet.cell(row=row, column=11, value=media_file.created_time.strftime("%Y-%m-%d %H:%M:%S"))
                 sheet.cell(row=row, column=12, value="是" if media_file.is_duplicate else "否")
                 sheet.cell(row=row, column=13, value="是" if media_file.is_corrupted else "否")
@@ -213,5 +224,6 @@ class ArchiveModule:
 
             workbook.save(output_path)
             return output_path
-        except Exception:
+        except Exception as e:
+            print(f"Error generating excel report: {e}")
             return None

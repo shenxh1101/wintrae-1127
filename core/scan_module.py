@@ -10,11 +10,13 @@ from .utils import (
     get_file_modified_time,
     calculate_file_hash
 )
+from .video_metadata import VideoMetadataReader
 
 
 class ScanModule:
     def __init__(self):
         self.supported_extensions = [".mp4", ".mov", ".avi", ".mkv", ".flv", ".wmv", ".jpg", ".jpeg", ".png", ".gif"]
+        self.video_reader = VideoMetadataReader()
 
     def scan_directory(self, directory: str, extensions: Optional[List[str]] = None) -> List[MediaFile]:
         files = []
@@ -51,6 +53,10 @@ class ScanModule:
             )
 
             self._extract_metadata(media_file)
+            
+            if extension in ['.mp4', '.mov', '.avi', '.mkv']:
+                self._extract_video_metadata(media_file)
+            
             self._determine_orientation(media_file)
 
             return media_file
@@ -84,8 +90,22 @@ class ScanModule:
                 if 'EXIF Orientation' in tags:
                     orientation = int(str(tags['EXIF Orientation']))
                     if orientation in [5, 6, 7, 8]:
-                        media_file.width, media_file.height = media_file.height, media_file.width
+                        if media_file.width and media_file.height:
+                            media_file.width, media_file.height = media_file.height, media_file.width
 
+        except Exception:
+            pass
+
+    def _extract_video_metadata(self, media_file: MediaFile) -> None:
+        try:
+            width, height, duration = self.video_reader.get_metadata(media_file.file_path, media_file.extension)
+            
+            if width:
+                media_file.width = width
+            if height:
+                media_file.height = height
+            if duration:
+                media_file.duration = duration
         except Exception:
             pass
 

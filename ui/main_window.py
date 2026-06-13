@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         self.exception_module = ExceptionModule()
 
         self.current_task: ScanTask = None
+        self.last_archive_result = None
         self.all_files: List[MediaFile] = []
         self.filtered_files: List[MediaFile] = []
 
@@ -257,7 +258,7 @@ class MainWindow(QMainWindow):
         ])
         self.duplicate_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
-        self.duplicate_stats = QLabel("重复文件: 0 组")
+        self.duplicate_stats = QLabel("重复文件: 0 个")
 
         layout.addWidget(detect_btn)
         layout.addWidget(self.duplicate_stats)
@@ -394,10 +395,18 @@ class MainWindow(QMainWindow):
             self.file_table.insertRow(row)
             self.file_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
             self.file_table.setItem(row, 1, QTableWidgetItem(format_file_size(media_file.file_size)))
-            self.file_table.setItem(row, 2, QTableWidgetItem(format_duration(media_file.duration)))
-            self.file_table.setItem(row, 3, QTableWidgetItem(f"{media_file.width or 0}x{media_file.height or 0}"))
+            
+            duration_str = format_duration(media_file.duration)
+            self.file_table.setItem(row, 2, QTableWidgetItem(duration_str))
+            
+            if media_file.width and media_file.height:
+                resolution_str = f"{media_file.width}x{media_file.height}"
+            else:
+                resolution_str = "未知"
+            self.file_table.setItem(row, 3, QTableWidgetItem(resolution_str))
+            
             self.file_table.setItem(row, 4, QTableWidgetItem(media_file.orientation))
-            self.file_table.setItem(row, 5, QTableWidgetItem(media_file.device))
+            self.file_table.setItem(row, 5, QTableWidgetItem(media_file.device if media_file.device != "unknown" else "未知"))
             self.file_table.setItem(row, 6, QTableWidgetItem(media_file.created_time.strftime("%Y-%m-%d %H:%M:%S")))
             
             status = "正常"
@@ -467,41 +476,52 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", "请先扫描文件")
             return
 
-        self.duplicate_module.mark_duplicates(self.all_files, 95)
-        duplicates = [f for f in self.all_files if f.is_duplicate]
+        try:
+            threshold = self.duplicate_threshold.value()
+            self.duplicate_module.mark_duplicates(self.all_files, threshold)
+            duplicates = [f for f in self.all_files if f.is_duplicate]
 
-        self.duplicate_table.setRowCount(0)
-        for media_file in duplicates:
-            row = self.duplicate_table.rowCount()
-            self.duplicate_table.insertRow(row)
-            self.duplicate_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
-            self.duplicate_table.setItem(row, 1, QTableWidgetItem(format_file_size(media_file.file_size)))
-            self.duplicate_table.setItem(row, 2, QTableWidgetItem(os.path.basename(media_file.duplicate_of) if media_file.duplicate_of else ""))
+            self.duplicate_table.setRowCount(0)
+            for media_file in duplicates:
+                row = self.duplicate_table.rowCount()
+                self.duplicate_table.insertRow(row)
+                self.duplicate_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
+                self.duplicate_table.setItem(row, 1, QTableWidgetItem(format_file_size(media_file.file_size)))
+                duplicate_source = os.path.basename(media_file.duplicate_of) if media_file.duplicate_of else ""
+                self.duplicate_table.setItem(row, 2, QTableWidgetItem(duplicate_source))
 
-        self.duplicate_stats.setText(f"重复文件: {len(duplicates)} 个")
+            self.duplicate_stats.setText(f"重复文件: {len(duplicates)} 个")
+            self.status_bar.showMessage(f"检测完成，发现 {len(duplicates)} 个重复文件")
+        except Exception as e:
+            QMessageBox.error(self, "错误", f"检测重复文件失败: {str(e)}")
 
     def detect_corrupted(self):
         if not self.all_files:
             QMessageBox.warning(self, "警告", "请先扫描文件")
             return
 
-        self.exception_module.detect_corrupted_files(self.all_files)
-        corrupted = [f for f in self.all_files if f.is_corrupted]
+        try:
+            self.exception_module.detect_corrupted_files(self.all_files)
+            corrupted = [f for f in self.all_files if f.is_corrupted]
 
-        stats = self.exception_module.get_statistics(self.all_files)
-        self.stats_total.setText(f"总文件: {stats['total']}")
-        self.stats_healthy.setText(f"正常: {stats['healthy']}")
-        self.stats_corrupted.setText(f"损坏: {stats['corrupted']}")
-        self.stats_duplicates.setText(f"重复: {stats['duplicates']}")
+            stats = self.exception_module.get_statistics(self.all_files)
+            self.stats_total.setText(f"总文件: {stats['total']}")
+            self.stats_healthy.setText(f"正常: {stats['healthy']}")
+            self.stats_corrupted.setText(f"损坏: {stats['corrupted']}")
+            self.stats_duplicates.setText(f"重复: {stats['duplicates']}")
 
-        self.exception_table.setRowCount(0)
-        for media_file in corrupted:
-            reason = self.exception_module.get_corruption_reason(media_file)
-            row = self.exception_table.rowCount()
-            self.exception_table.insertRow(row)
-            self.exception_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
-            self.exception_table.setItem(row, 1, QTableWidgetItem(media_file.file_path))
-            self.exception_table.setItem(row, 2, QTableWidgetItem(reason or "未知"))
+            self.exception_table.setRowCount(0)
+            for media_file in corrupted:
+                reason = self.exception_module.get_corruption_reason(media_file)
+                row = self.exception_table.rowCount()
+                self.exception_table.insertRow(row)
+                self.exception_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
+                self.exception_table.setItem(row, 1, QTableWidgetItem(media_file.file_path))
+                self.exception_table.setItem(row, 2, QTableWidgetItem(reason or "未知"))
+
+            self.status_bar.showMessage(f"检测完成，发现 {len(corrupted)} 个损坏文件")
+        except Exception as e:
+            QMessageBox.error(self, "错误", f"检测损坏文件失败: {str(e)}")
 
     def generate_preview(self):
         if not self.all_files:
@@ -516,18 +536,23 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "规则验证失败", "\n".join(errors))
             return
 
-        self.rule_module.batch_rename_files(self.all_files, project_name, rules)
+        try:
+            self.rule_module.batch_rename_files(self.all_files, project_name, rules)
 
-        self.preview_table.setRowCount(0)
-        for media_file in self.all_files:
-            if not media_file.is_duplicate and not media_file.is_corrupted:
-                row = self.preview_table.rowCount()
-                self.preview_table.insertRow(row)
-                self.preview_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
-                self.preview_table.setItem(row, 1, QTableWidgetItem(media_file.new_name or ""))
-                self.preview_table.setItem(row, 2, QTableWidgetItem(media_file.target_path or ""))
+            self.preview_table.setRowCount(0)
+            preview_count = 0
+            for media_file in self.all_files:
+                if not media_file.is_duplicate and not media_file.is_corrupted:
+                    row = self.preview_table.rowCount()
+                    self.preview_table.insertRow(row)
+                    self.preview_table.setItem(row, 0, QTableWidgetItem(media_file.file_name))
+                    self.preview_table.setItem(row, 1, QTableWidgetItem(media_file.new_name or ""))
+                    self.preview_table.setItem(row, 2, QTableWidgetItem(media_file.target_path or ""))
+                    preview_count += 1
 
-        QMessageBox.information(self, "预览生成", "预览已生成，请确认后执行归档")
+            QMessageBox.information(self, "预览生成", f"预览已生成，共 {preview_count} 个文件待归档")
+        except Exception as e:
+            QMessageBox.error(self, "错误", f"生成预览失败: {str(e)}")
 
     def execute_archive(self):
         if not self.all_files:
@@ -542,9 +567,14 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "规则验证失败", "\n".join(errors))
             return
 
+        valid_files = [f for f in self.all_files if not f.is_duplicate and not f.is_corrupted]
+        if not valid_files:
+            QMessageBox.warning(self, "警告", "没有可归档的文件（所有文件都是重复或损坏的）")
+            return
+
         reply = QMessageBox.question(
             self, "确认归档", 
-            f"即将归档 {len([f for f in self.all_files if not f.is_duplicate and not f.is_corrupted])} 个文件，是否继续？",
+            f"即将归档 {len(valid_files)} 个文件，是否继续？",
             QMessageBox.Yes | QMessageBox.No
         )
 
@@ -563,8 +593,11 @@ class MainWindow(QMainWindow):
         self.archive_thread.finished.connect(self.on_archive_finished)
         self.archive_thread.error.connect(self.on_archive_error)
         self.archive_thread.start()
+        self.status_bar.showMessage("正在执行归档...")
 
     def on_archive_finished(self, result):
+        self.last_archive_result = result
+        
         self.result_text.clear()
         self.result_text.append(f"任务ID: {result.task_id}")
         self.result_text.append(f"完成时间: {result.completed_at.strftime('%Y-%m-%d %H:%M:%S')}")
@@ -588,38 +621,58 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "归档完成", f"成功归档 {result.success_count} 个文件")
 
     def on_archive_error(self, error: str):
+        self.status_bar.showMessage("归档失败")
         QMessageBox.error(self, "归档失败", f"归档过程中发生错误: {error}")
 
     def rollback_archive(self):
-        if self.archive_module.rollback_history:
-            reply = QMessageBox.question(
-                self, "确认回滚", "确定要回滚最近一次归档操作吗？",
-                QMessageBox.Yes | QMessageBox.No
-            )
-            if reply == QMessageBox.Yes:
-                success = self.archive_module.rollback_last_operation()
-                if success:
-                    QMessageBox.information(self, "回滚成功", "已回滚最近一次归档操作")
-                    self.status_bar.showMessage("回滚完成")
-                else:
-                    QMessageBox.warning(self, "回滚失败", "回滚操作失败")
-        else:
-            QMessageBox.warning(self, "警告", "没有可回滚的操作")
-
-    def generate_report(self):
-        if not self.current_task or not hasattr(self.current_task, 'result'):
-            QMessageBox.warning(self, "警告", "请先执行归档")
+        if not self.archive_module.rollback_history:
+            QMessageBox.warning(self, "警告", "没有可回滚的操作记录")
             return
 
-        result = getattr(self.current_task, 'result', None)
-        if not result:
-            QMessageBox.warning(self, "警告", "没有归档结果")
+        reply = QMessageBox.question(
+            self, "确认回滚", "确定要回滚最近一次归档操作吗？回滚后文件将恢复到原目录。",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        try:
+            success = self.archive_module.rollback_last_operation()
+            if success:
+                for media_file in self.all_files:
+                    if media_file.processed:
+                        media_file.processed = False
+                        media_file.target_path = None
+                        media_file.new_name = None
+                
+                self.update_file_table()
+                self.result_text.clear()
+                self.result_text.append("已回滚最近一次归档操作")
+                self.status_bar.showMessage("回滚完成")
+                QMessageBox.information(self, "回滚成功", "已成功回滚最近一次归档操作，文件已恢复到原目录")
+            else:
+                QMessageBox.warning(self, "回滚失败", "回滚操作失败，请检查文件状态")
+        except Exception as e:
+            QMessageBox.error(self, "回滚失败", f"回滚过程中发生错误: {str(e)}")
+
+    def generate_report(self):
+        if not self.last_archive_result:
+            QMessageBox.warning(self, "警告", "请先执行归档操作")
             return
 
         path, _ = QFileDialog.getSaveFileName(self, "保存报告", "", "文本文件 (*.txt)")
-        if path:
-            self.archive_module.generate_report(result, path)
-            QMessageBox.information(self, "报告生成", f"报告已保存到: {path}")
+        if not path:
+            return
+
+        try:
+            result_path = self.archive_module.generate_report(self.last_archive_result, path)
+            if result_path:
+                QMessageBox.information(self, "报告生成成功", f"报告已保存到:\n{result_path}")
+                self.status_bar.showMessage("报告生成完成")
+            else:
+                QMessageBox.warning(self, "报告生成失败", "无法生成报告")
+        except Exception as e:
+            QMessageBox.error(self, "报告生成失败", f"生成报告时发生错误: {str(e)}")
 
     def export_excel(self):
         if not self.all_files:
@@ -627,6 +680,15 @@ class MainWindow(QMainWindow):
             return
 
         path, _ = QFileDialog.getSaveFileName(self, "导出Excel", "", "Excel文件 (*.xlsx)")
-        if path:
-            self.archive_module.generate_excel_report(self.all_files, path)
-            QMessageBox.information(self, "导出成功", f"Excel文件已保存到: {path}")
+        if not path:
+            return
+
+        try:
+            result_path = self.archive_module.generate_excel_report(self.all_files, path)
+            if result_path:
+                QMessageBox.information(self, "导出成功", f"Excel文件已保存到:\n{result_path}")
+                self.status_bar.showMessage("Excel导出完成")
+            else:
+                QMessageBox.warning(self, "导出失败", "无法导出Excel文件")
+        except Exception as e:
+            QMessageBox.error(self, "导出失败", f"导出Excel时发生错误: {str(e)}")
