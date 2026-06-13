@@ -1,0 +1,22 @@
+{
+    "archive_rules": {
+        "group_by_date": true,
+        "group_by_device": true,
+        "date_format": "YYYY-MM-DD",
+        "project_name_pattern": "{project}_{date}_{device}_{index}",
+        "target_base_path": "",
+        "backup_enabled": true,
+        "backup_path": "",
+        "supported_extensions": [".mp4", ".mov", ".avi", ".mkv", ".flv", ".wmv", ".jpg", ".jpeg", ".png", ".gif"]
+    },
+    "duplicate_detection": {
+        "enabled": true,
+        "threshold_percent": 95,
+        "compare_method": "hash"
+    },
+    "metadata": {
+        "read_exif": true,
+        "read_duration": true,
+        "read_resolution": true
+    }
+}
